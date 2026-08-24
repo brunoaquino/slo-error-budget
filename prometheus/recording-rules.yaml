@@ -1,0 +1,164 @@
+# SLI recording rules.
+#
+# Availability: good = code !~ "5..". See docs/sli.md.
+# Latency:      good = le="0.3" (300 ms). Empty if the bucket is missing.
+#
+# Windows match the SRE Workbook multi-window burn-rate table (30-day SLO):
+#   5m, 30m, 1h, 6h, 3d  — alert pairs
+#   30d                  — remaining budget (needs long retention)
+#
+# Grafana should plot these names, not re-implement the ratio.
+# See grafana/queries.md.
+groups:
+  - name: sli.http.availability
+    interval: 30s
+    rules:
+      - record: sli:http_availability:ratio_rate5m
+        expr: |
+          sum by (service) (rate(http_requests_total{code!~"5.."}[5m]))
+          /
+          sum by (service) (rate(http_requests_total[5m]))
+        labels:
+          slo: availability
+
+      - record: sli:http_availability:ratio_rate30m
+        expr: |
+          sum by (service) (rate(http_requests_total{code!~"5.."}[30m]))
+          /
+          sum by (service) (rate(http_requests_total[30m]))
+        labels:
+          slo: availability
+
+      - record: sli:http_availability:ratio_rate1h
+        expr: |
+          sum by (service) (rate(http_requests_total{code!~"5.."}[1h]))
+          /
+          sum by (service) (rate(http_requests_total[1h]))
+        labels:
+          slo: availability
+
+      - record: sli:http_availability:ratio_rate6h
+        expr: |
+          sum by (service) (rate(http_requests_total{code!~"5.."}[6h]))
+          /
+          sum by (service) (rate(http_requests_total[6h]))
+        labels:
+          slo: availability
+
+      - record: sli:http_availability:ratio_rate3d
+        expr: |
+          sum by (service) (rate(http_requests_total{code!~"5.."}[3d]))
+          /
+          sum by (service) (rate(http_requests_total[3d]))
+        labels:
+          slo: availability
+
+      - record: sli:http_availability:ratio_rate30d
+        expr: |
+          sum by (service) (rate(http_requests_total{code!~"5.."}[30d]))
+          /
+          sum by (service) (rate(http_requests_total[30d]))
+        labels:
+          slo: availability
+
+      - record: sli:http_error_ratio:rate5m
+        expr: 1 - sli:http_availability:ratio_rate5m
+
+      - record: sli:http_error_ratio:rate30m
+        expr: 1 - sli:http_availability:ratio_rate30m
+
+      - record: sli:http_error_ratio:rate1h
+        expr: 1 - sli:http_availability:ratio_rate1h
+
+      - record: sli:http_error_ratio:rate6h
+        expr: 1 - sli:http_availability:ratio_rate6h
+
+      - record: sli:http_error_ratio:rate3d
+        expr: 1 - sli:http_availability:ratio_rate3d
+
+      - record: sli:http_error_ratio:rate30d
+        expr: 1 - sli:http_availability:ratio_rate30d
+
+      # burn = error_ratio / budget. 1 = on track to spend the month exactly.
+      - record: slo:availability:burn_rate5m
+        expr: |
+          sli:http_error_ratio:rate5m
+          / on (service, slo) group_left()
+          (1 - slo:availability:target)
+
+      - record: slo:availability:burn_rate1h
+        expr: |
+          sli:http_error_ratio:rate1h
+          / on (service, slo) group_left()
+          (1 - slo:availability:target)
+
+      - record: slo:availability:burn_rate6h
+        expr: |
+          sli:http_error_ratio:rate6h
+          / on (service, slo) group_left()
+          (1 - slo:availability:target)
+
+      - record: slo:availability:burn_rate3d
+        expr: |
+          sli:http_error_ratio:rate3d
+          / on (service, slo) group_left()
+          (1 - slo:availability:target)
+
+      # 1 = untouched budget; 0 = spent; <0 = overspent.
+      # Empty until ~30d of samples exist. Do not substitute a number.
+      - record: slo:availability:error_budget_remaining:ratio
+        expr: |
+          1
+          -
+          (
+            sli:http_error_ratio:rate30d
+            / on (service, slo) group_left()
+            (1 - slo:availability:target)
+          )
+
+  - name: sli.http.latency
+    interval: 30s
+    rules:
+      - record: sli:http_latency:ratio_rate5m
+        expr: |
+          sum by (service) (rate(http_request_duration_seconds_bucket{le="0.3"}[5m]))
+          /
+          sum by (service) (rate(http_request_duration_seconds_count[5m]))
+        labels:
+          slo: latency
+
+      - record: sli:http_latency:ratio_rate30m
+        expr: |
+          sum by (service) (rate(http_request_duration_seconds_bucket{le="0.3"}[30m]))
+          /
+          sum by (service) (rate(http_request_duration_seconds_count[30m]))
+        labels:
+          slo: latency
+
+      - record: sli:http_latency:ratio_rate1h
+        expr: |
+          sum by (service) (rate(http_request_duration_seconds_bucket{le="0.3"}[1h]))
+          /
+          sum by (service) (rate(http_request_duration_seconds_count[1h]))
+        labels:
+          slo: latency
+
+      - record: sli:http_latency:ratio_rate6h
+        expr: |
+          sum by (service) (rate(http_request_duration_seconds_bucket{le="0.3"}[6h]))
+          /
+          sum by (service) (rate(http_request_duration_seconds_count[6h]))
+        labels:
+          slo: latency
+
+      - record: sli:http_latency_error_ratio:rate5m
+        expr: 1 - sli:http_latency:ratio_rate5m
+
+      - record: sli:http_latency_error_ratio:rate30m
+        expr: 1 - sli:http_latency:ratio_rate30m
+
+      - record: sli:http_latency_error_ratio:rate1h
+        expr: 1 - sli:http_latency:ratio_rate1h
+
+      - record: sli:http_latency_error_ratio:rate6h
+        expr: 1 - sli:http_latency:ratio_rate6h

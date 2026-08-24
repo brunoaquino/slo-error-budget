@@ -1,0 +1,20 @@
+# SLO targets as recording rules.
+# These are the source of truth for alert math. Do not hardcode 0.999 in
+# Grafana. Do not invent a live compliance number — these are targets.
+#
+# Lab service only. Replace or add rows when you onboard a real service.
+groups:
+  - name: slo.targets
+    interval: 30s
+    rules:
+      - record: slo:availability:target
+        expr: vector(0.999)
+        labels:
+          service: checkout
+          slo: availability
+
+      - record: slo:latency:target
+        expr: vector(0.99)
+        labels:
+          service: checkout
+          slo: latency

@@ -1,0 +1,88 @@
+# promtool unit tests. Series below are fixtures, not live metrics.
+# They exist to lock the burn-rate math. They are not a dashboard.
+rule_files:
+  - ../slo-targets.yaml
+  - ../recording-rules.yaml
+  - ../burn-rate-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      # Healthy: 1000 ok / min, zero 5xx. Error ratio must be 0, no page.
+      - series: 'http_requests_total{service="checkout",code="200"}'
+        values: "0+1000x90"
+    promql_expr_test:
+      - expr: sli:http_error_ratio:rate5m{service="checkout"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'sli:http_error_ratio:rate5m{service="checkout",slo="availability"}'
+            value: 0
+      - expr: sli:http_availability:ratio_rate5m{service="checkout"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'sli:http_availability:ratio_rate5m{service="checkout",slo="availability"}'
+            value: 1
+      - expr: slo:availability:target{service="checkout"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:availability:target{service="checkout",slo="availability"}'
+            value: 0.999
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: SLOErrorBudgetBurnPageFast
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      # Sustained ~5% 5xx for 90 minutes.
+      # 5% >> 1.44% (14.4 × 0.001), both 5m and 1h windows trip → page.
+      - series: 'http_requests_total{service="checkout",code="200"}'
+        values: "0+950x90"
+      - series: 'http_requests_total{service="checkout",code="500"}'
+        values: "0+50x90"
+    promql_expr_test:
+      # rate() is float; bool keeps the test honest without painting 0.05.
+      - expr: sli:http_error_ratio:rate5m{service="checkout"} > bool 0.049
+        eval_time: 15m
+        exp_samples:
+          - labels: '{service="checkout",slo="availability"}'
+            value: 1
+      - expr: sli:http_error_ratio:rate5m{service="checkout"} < bool 0.051
+        eval_time: 15m
+        exp_samples:
+          - labels: '{service="checkout",slo="availability"}'
+            value: 1
+      - expr: slo:availability:burn_rate5m{service="checkout"} > bool 49
+        eval_time: 15m
+        exp_samples:
+          - labels: '{service="checkout",slo="availability"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: SLOErrorBudgetBurnPageFast
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              sli: availability
+              slo: availability
+              service: checkout
+            exp_annotations:
+              summary: "Fast error-budget burn on checkout"
+              description: "Availability SLI is burning the 30-day error budget at ≥14.4× over both 1h and 5m (~2% of the budget in one hour)."
+              runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md
+
+  - interval: 1m
+    input_series:
+      # 60 minutes healthy, then 10 minutes at 10% errors.
+      # Short window trips (10% > 1.44%). Long window stays under 1.44%.
+      # Multi-window AND must not page.
+      - series: 'http_requests_total{service="checkout",code="200"}'
+        values: "0+1000x60 60900+900x9"
+      - series: 'http_requests_total{service="checkout",code="500"}'
+        values: "0x60 100+100x9"
+    alert_rule_test:
+      - eval_time: 67m
+        alertname: SLOErrorBudgetBurnPageFast
+        exp_alerts: []

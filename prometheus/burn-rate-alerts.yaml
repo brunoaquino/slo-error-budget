@@ -1,0 +1,152 @@
+# Multi-window, multi-burn-rate alerts.
+# Source: Site Reliability Workbook, ch. 5 — Alerting on SLOs.
+# https://sre.google/workbook/alerting-on-slos/
+#
+# For a 30-day SLO window:
+#   Page  14.4× over 1h  AND 5m   → ~2% of monthly budget
+#   Page   6×   over 6h  AND 30m  → ~5% of monthly budget
+#   Ticket 1×   over 3d  AND 6h   → ~10% of monthly budget
+#
+# Threshold = burn × (1 - SLO target). For 99.9%: 14.4 × 0.001 = 0.0144.
+# The target comes from slo:availability:target — do not hardcode 0.001 here
+# so a second service can use 99.5% without a copy-paste bug.
+#
+# `for` is short. The short window is what prevents a stale page.
+groups:
+  - name: slo.availability.burn
+    rules:
+      - alert: SLOErrorBudgetBurnPageFast
+        expr: |
+          (
+            sli:http_error_ratio:rate1h
+            > on (service, slo) group_left()
+            (14.4 * (1 - slo:availability:target))
+          )
+          and
+          (
+            sli:http_error_ratio:rate5m
+            > on (service, slo) group_left()
+            (14.4 * (1 - slo:availability:target))
+          )
+        for: 2m
+        labels:
+          severity: page
+          sli: availability
+        annotations:
+          summary: "Fast error-budget burn on {{ $labels.service }}"
+          description: >-
+            Availability SLI is burning the 30-day error budget at ≥14.4×
+            over both 1h and 5m (~2% of the budget in one hour).
+          runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md
+
+      - alert: SLOErrorBudgetBurnPageSlow
+        expr: |
+          (
+            sli:http_error_ratio:rate6h
+            > on (service, slo) group_left()
+            (6 * (1 - slo:availability:target))
+          )
+          and
+          (
+            sli:http_error_ratio:rate30m
+            > on (service, slo) group_left()
+            (6 * (1 - slo:availability:target))
+          )
+        for: 2m
+        labels:
+          severity: page
+          sli: availability
+        annotations:
+          summary: "Slow error-budget burn on {{ $labels.service }}"
+          description: >-
+            Availability SLI is burning the 30-day error budget at ≥6×
+            over both 6h and 30m (~5% of the budget in six hours).
+          runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md
+
+      - alert: SLOErrorBudgetBurnTicket
+        expr: |
+          (
+            sli:http_error_ratio:rate3d
+            > on (service, slo) group_left()
+            (1 * (1 - slo:availability:target))
+          )
+          and
+          (
+            sli:http_error_ratio:rate6h
+            > on (service, slo) group_left()
+            (1 * (1 - slo:availability:target))
+          )
+        for: 10m
+        labels:
+          severity: ticket
+          sli: availability
+        annotations:
+          summary: "Error-budget drift on {{ $labels.service }}"
+          description: >-
+            Availability SLI is burning the 30-day error budget at ≥1×
+            over both 3d and 6h (~10% of the budget in three days).
+            This is a ticket, not a page. Schedule the work.
+          runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md
+
+      - alert: SLOErrorBudgetExhausted
+        expr: slo:availability:error_budget_remaining:ratio < 0
+        for: 15m
+        labels:
+          severity: ticket
+          sli: availability
+        annotations:
+          summary: "Error budget overspent on {{ $labels.service }}"
+          description: >-
+            30-day remaining budget is negative. Reliability work wins;
+            feature work waits. See the freeze table in the runbook.
+          runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md#2-is-the-budget-already-gone
+
+  - name: slo.latency.burn
+    rules:
+      - alert: SLOLatencyBudgetBurnPageFast
+        expr: |
+          (
+            sli:http_latency_error_ratio:rate1h
+            > on (service, slo) group_left()
+            (14.4 * (1 - slo:latency:target))
+          )
+          and
+          (
+            sli:http_latency_error_ratio:rate5m
+            > on (service, slo) group_left()
+            (14.4 * (1 - slo:latency:target))
+          )
+        for: 2m
+        labels:
+          severity: page
+          sli: latency
+        annotations:
+          summary: "Fast latency-budget burn on {{ $labels.service }}"
+          description: >-
+            Too many requests slower than 300 ms. Same 14.4× / 1h+5m
+            policy as availability. Confirm the 0.3 bucket exists before
+            treating this as user pain.
+          runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md#latency-sli
+
+      - alert: SLOLatencyBudgetBurnPageSlow
+        expr: |
+          (
+            sli:http_latency_error_ratio:rate6h
+            > on (service, slo) group_left()
+            (6 * (1 - slo:latency:target))
+          )
+          and
+          (
+            sli:http_latency_error_ratio:rate30m
+            > on (service, slo) group_left()
+            (6 * (1 - slo:latency:target))
+          )
+        for: 2m
+        labels:
+          severity: page
+          sli: latency
+        annotations:
+          summary: "Slow latency-budget burn on {{ $labels.service }}"
+          description: >-
+            Latency SLI is burning the 30-day budget at ≥6× over 6h and 30m.
+          runbook: https://github.com/brunoaquino/slo-error-budget/blob/main/RUNBOOK.md#latency-sli

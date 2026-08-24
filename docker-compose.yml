@@ -1,0 +1,35 @@
+services:
+  app:
+    build: ./examples/app
+    environment:
+      FAIL_RATE: ${FAIL_RATE:-0}
+      SERVICE_NAME: checkout
+    ports:
+      - "8080:8080"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=40d
+      - --web.enable-lifecycle
+    volumes:
+      - ./examples/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus:/etc/prometheus/rules:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
+
+  # Optional traffic. Does not invent metrics — it hits /work.
+  #   docker compose --profile demo up --build
+  #   FAIL_RATE=0.05 docker compose --profile demo up --build
+  load:
+    profiles: ["demo"]
+    image: curlimages/curl:8.11.1
+    command:
+      - /bin/sh
+      - -c
+      - "while true; do curl -sS http://app:8080/work >/dev/null; sleep 0.25; done"
+    depends_on:
+      - app
